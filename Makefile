@@ -32,7 +32,7 @@ SDL_LIBS   := $(shell sdl2-config --libs)
 VERILATOR = verilator
 VFLAGS = --cc --exe --build -j 8 \
          -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-WIDTH -Wno-UNOPTFLAT -Wno-SYMRSVDWORD -O1 --output-split 15000 --x-initial unique --x-assign unique \
-         -DMEM_SIZE_IN_BYTES=262144 -DCLOCK_PERIOD=1850 \
+         -DCFG_MAX_PERF -DMEM_SIZE_IN_BYTES=262144 -DCLOCK_PERIOD=1850 \
          -I$(PFINAL_DIR)/verilog/inc \
          --top-module sim_top
 
