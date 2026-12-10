@@ -5,6 +5,7 @@
 #include "disk.h"
 #include "textedit.h"
 #include "commands.h"
+#include "rtos.h"
 
 char command_buffer[128];
 size_t curr_size = 0;
@@ -34,29 +35,11 @@ static void parse_input(void) {
 
 void command_help(void) {
     terminal_enter_no_prompt();
-    terminal_writestring("Available Commands:");
+    terminal_writestring("Commands: help clear echo info usr");
     terminal_enter_no_prompt();
-    terminal_writestring("help      - show commands");
+    terminal_writestring("  theme <c> | te | ls | cat <f>");
     terminal_enter_no_prompt();
-    terminal_writestring("clear     - clear screen");
-    terminal_enter_no_prompt();
-    terminal_writestring("echo <t>  - print text");
-    terminal_enter_no_prompt();
-    terminal_writestring("info      - OS version info");
-    terminal_enter_no_prompt();
-    terminal_writestring("usr       - current user");
-    terminal_enter_no_prompt();
-    terminal_writestring("theme <c> - red/blue/green/black/...");
-    terminal_enter_no_prompt();
-    terminal_writestring("te        - text editor (Ctrl+Q save)");
-    terminal_enter_no_prompt();
-    terminal_writestring("ls        - list RAM-disk files");
-    terminal_enter_no_prompt();
-    terminal_writestring("cat <f>   - print file contents");
-    terminal_enter_no_prompt();
-    terminal_writestring("uptime    - CLINT mtime ticks");
-    terminal_enter_no_prompt();
-    terminal_writestring("shutdown  - flush disk & halt CPU");
+    terminal_writestring("  ps | irqtest | uptime | shutdown");
     terminal_enter();
 }
 
@@ -68,7 +51,7 @@ static void command_echo(void) {
 
 void command_info(void) {
     terminal_enter_no_prompt();
-    terminal_writestring("testos-riscv | v0.1 | naray");
+    terminal_writestring("testos-riscv | RTOS+IRQ | naray");
     terminal_enter();
 }
 
@@ -79,6 +62,11 @@ void command_usr(void) {
 }
 
 void command_shutdown(void) {
+    asm volatile("csrci mstatus, 8");
+    char bar[41];
+    rtos_format_status(bar, sizeof(bar));
+    terminal_draw_status_bar(bar, VGA_COLOR_YELLOW, VGA_COLOR_DARK_GREY);
+
     terminal_enter_no_prompt();
     terminal_writestring("Shutting down...");
     terminal_enter_no_prompt();
@@ -129,6 +117,59 @@ static void command_uptime(void) {
     terminal_enter();
 }
 
+static void command_ps(void) {
+    terminal_enter_no_prompt();
+    for (int i = 0; i < MAX_TASKS; i++) {
+        if (!tasks[i].active) continue;
+        terminal_writestring("PID ");
+        terminal_writenumber((uint32_t)i);
+        terminal_putchar(' ');
+        terminal_writestring(tasks[i].name);
+        terminal_writestring(" sw=");
+        terminal_writenumber(tasks[i].switches);
+        terminal_enter_no_prompt();
+    }
+    terminal_writestring("IRQ T=");
+    terminal_writenumber(rtos_timer_irqs);
+    terminal_writestring(" K=");
+    terminal_writenumber(rtos_kbd_irqs);
+    terminal_writestring(" SW=");
+    terminal_writenumber(rtos_sw_irqs);
+    terminal_writestring(" EC=");
+    terminal_writenumber(rtos_ecalls);
+    terminal_enter_no_prompt();
+    terminal_writestring("cyc=");
+    terminal_writenumber(read_mcycle());
+    terminal_writestring(" inst=");
+    terminal_writenumber(read_minstret());
+    terminal_enter();
+}
+
+static void command_irqtest(void) {
+    uint32_t sw0 = rtos_sw_irqs;
+    uint32_t ec0 = rtos_ecalls;
+
+    rtos_trigger_sw_irq();
+    for (volatile int i = 0; i < 64 && rtos_sw_irqs == sw0; i++) {}
+    sys_ecall_nop();
+
+    uint32_t sw1 = rtos_sw_irqs;
+    uint32_t ec1 = rtos_ecalls;
+
+    terminal_enter_no_prompt();
+    terminal_writestring("SW IRQ: ");
+    terminal_writenumber(sw0);
+    terminal_writestring("->");
+    terminal_writenumber(sw1);
+    terminal_writestring(" ECALL: ");
+    terminal_writenumber(ec0);
+    terminal_writestring("->");
+    terminal_writenumber(ec1);
+    terminal_enter_no_prompt();
+    terminal_writestring((sw1 > sw0 && ec1 > ec0) ? "irqtest: PASS" : "irqtest: FAIL");
+    terminal_enter();
+}
+
 void check_command(void) {
     parse_input();
 
@@ -154,6 +195,10 @@ void check_command(void) {
         command_cat();
     } else if (str_cmp(command, "uptime")) {
         command_uptime();
+    } else if (str_cmp(command, "ps")) {
+        command_ps();
+    } else if (str_cmp(command, "irqtest")) {
+        command_irqtest();
     } else if (curr_size == 0) {
         terminal_enter();
     } else {

@@ -17,5 +17,6 @@ extern size_t *buffer_size;
 
 void set_buffer(void);
 void process_keyboard_event(uint32_t ev);
-void keyboard_poll(void);
+void keyboard_enqueue_irq(uint32_t ev);
+int  keyboard_process_pending(void);
 void reboot(void);

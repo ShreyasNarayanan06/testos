@@ -17,9 +17,12 @@
 #define KBD_EV_RELEASED  (1u << 8)
 #define KBD_EV_CODE_MASK 0xFFu
 
-#define CLINT_BASE       0x10010000u
-#define CLINT_MTIME_LO   (CLINT_BASE + 0xBFF8u)
-#define CLINT_MTIME_HI   (CLINT_BASE + 0xBFFCu)
+#define CLINT_BASE        0x10010000u
+#define CLINT_MSIP        (CLINT_BASE + 0x0000u)
+#define CLINT_MTIMECMP_LO (CLINT_BASE + 0x4000u)
+#define CLINT_MTIMECMP_HI (CLINT_BASE + 0x4004u)
+#define CLINT_MTIME_LO    (CLINT_BASE + 0xBFF8u)
+#define CLINT_MTIME_HI    (CLINT_BASE + 0xBFFCu)
 
 static inline uint32_t mmio_read32(uint32_t addr) {
     return *(volatile uint32_t *)addr;

@@ -2,10 +2,11 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#define TERM_COLS 40u
-#define TERM_ROWS 30u
-#define VGA_WIDTH TERM_COLS
-#define VGA_HEIGHT TERM_ROWS
+#define TERM_COLS    40u
+#define TERM_ROWS    30u
+#define TERM_TOP_ROW 1u
+#define VGA_WIDTH    TERM_COLS
+#define VGA_HEIGHT   TERM_ROWS
 
 /* Palette indices matched to doom_palette.hex */
 enum vga_color {
@@ -50,3 +51,4 @@ void terminal_clear_TE(void);
 void terminal_set_background(uint8_t bg_color);
 void update_cursor(int x, int y);
 void terminal_set_cursor(int x, int y);
+void terminal_draw_status_bar(const char *text, uint8_t fg, uint8_t bg);

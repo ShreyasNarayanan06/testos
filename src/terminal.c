@@ -10,15 +10,16 @@
 
 #define PROMPT "naray % "
 #define PROMPT_LENGTH 8u
+#define WORDS_PER_TEXT_ROW (8u * (FB_WIDTH >> 2))
 
-size_t t_row = 0;
+size_t t_row = TERM_TOP_ROW;
 size_t t_col = 0;
 uint8_t t_fg = VGA_COLOR_LIGHT_GREY;
 uint8_t t_bg = VGA_COLOR_BLACK;
 
 static char term_chars[TERM_ROWS][TERM_COLS];
 static uint8_t term_fgs[TERM_ROWS][TERM_COLS];
-static size_t cursor_row = 0;
+static size_t cursor_row = TERM_TOP_ROW;
 static size_t cursor_col = 0;
 static int cursor_drawn = 0;
 
@@ -52,9 +53,21 @@ static void draw_glyph(size_t col, size_t row, char c, uint8_t fg, uint8_t bg) {
     }
 }
 
+void terminal_draw_status_bar(const char *text, uint8_t fg, uint8_t bg) {
+    size_t c = 0;
+    while (c < TERM_COLS && text[c] != '\0') {
+        draw_glyph(c, 0, text[c], fg, bg);
+        c++;
+    }
+    while (c < TERM_COLS) {
+        draw_glyph(c, 0, ' ', fg, bg);
+        c++;
+    }
+}
+
 static void erase_cursor(void) {
     if (!cursor_drawn) return;
-    if (cursor_row < TERM_ROWS && cursor_col < TERM_COLS) {
+    if (cursor_row >= TERM_TOP_ROW && cursor_row < TERM_ROWS && cursor_col < TERM_COLS) {
         draw_glyph(cursor_col, cursor_row,
                    term_chars[cursor_row][cursor_col],
                    term_fgs[cursor_row][cursor_col],
@@ -66,7 +79,7 @@ static void erase_cursor(void) {
 void update_cursor(int x, int y) {
     erase_cursor();
     if (x < 0) x = 0;
-    if (y < 0) y = 0;
+    if (y < (int)TERM_TOP_ROW) y = (int)TERM_TOP_ROW;
     if ((size_t)x >= TERM_COLS) x = TERM_COLS - 1;
     if ((size_t)y >= TERM_ROWS) y = TERM_ROWS - 1;
     cursor_col = (size_t)x;
@@ -77,17 +90,18 @@ void update_cursor(int x, int y) {
     cursor_drawn = 1;
 }
 
-static void clear_fb_solid(uint8_t bg) {
+static void clear_body_fb_solid(uint8_t bg) {
     volatile uint32_t *fb32 = (volatile uint32_t *)FRAMEBUFFER_BASE;
     uint32_t w = pack4(bg, bg, bg, bg);
-    for (uint32_t i = 0; i < FB_SIZE_WORDS; i++) {
+    uint32_t start = TERM_TOP_ROW * WORDS_PER_TEXT_ROW;
+    for (uint32_t i = start; i < FB_SIZE_WORDS; i++) {
         fb32[i] = w;
     }
 }
 
 void terminal_scroll(void) {
     erase_cursor();
-    for (size_t r = 0; r < TERM_ROWS - 1; r++) {
+    for (size_t r = TERM_TOP_ROW; r < TERM_ROWS - 1; r++) {
         for (size_t c = 0; c < TERM_COLS; c++) {
             char nc = term_chars[r + 1][c];
             uint8_t nf = term_fgs[r + 1][c];
@@ -109,19 +123,19 @@ void terminal_scroll(void) {
 }
 
 void terminal_initialize(void) {
-    t_row = 0;
+    t_row = TERM_TOP_ROW;
     t_col = 0;
     t_fg = VGA_COLOR_LIGHT_GREY;
     t_bg = VGA_COLOR_BLACK;
     cursor_drawn = 0;
 
-    for (size_t r = 0; r < TERM_ROWS; r++) {
+    for (size_t r = TERM_TOP_ROW; r < TERM_ROWS; r++) {
         for (size_t c = 0; c < TERM_COLS; c++) {
             term_chars[r][c] = ' ';
             term_fgs[r][c]   = t_fg;
         }
     }
-    clear_fb_solid(t_bg);
+    clear_body_fb_solid(t_bg);
     terminal_writestring(PROMPT);
     update_cursor((int)t_col, (int)t_row);
 }
@@ -132,7 +146,7 @@ void terminal_setcolor(uint8_t fg, uint8_t bg) {
 }
 
 void terminal_putentryat(char c, uint8_t fg, size_t x, size_t y) {
-    if (x >= TERM_COLS || y >= TERM_ROWS) return;
+    if (x >= TERM_COLS || y < TERM_TOP_ROW || y >= TERM_ROWS) return;
     term_chars[y][x] = c;
     term_fgs[y][x]   = fg;
     draw_glyph(x, y, c, fg, t_bg);
@@ -239,27 +253,27 @@ void terminal_arrow_left(void) {
 }
 
 void terminal_arrow_up(void) {
-    if (t_row == 0) t_row = TERM_ROWS - 1;
+    if (t_row <= TERM_TOP_ROW) t_row = TERM_ROWS - 1;
     else t_row--;
     update_cursor((int)t_col, (int)t_row);
 }
 
 void terminal_arrow_down(void) {
-    if (t_row == TERM_ROWS - 1) t_row = 0;
+    if (t_row >= TERM_ROWS - 1) t_row = TERM_TOP_ROW;
     else t_row++;
     update_cursor((int)t_col, (int)t_row);
 }
 
 void terminal_clear(void) {
     cursor_drawn = 0;
-    for (size_t r = 0; r < TERM_ROWS; r++) {
+    for (size_t r = TERM_TOP_ROW; r < TERM_ROWS; r++) {
         for (size_t c = 0; c < TERM_COLS; c++) {
             term_chars[r][c] = ' ';
             term_fgs[r][c]   = t_fg;
         }
     }
-    clear_fb_solid(t_bg);
-    t_row = 0;
+    clear_body_fb_solid(t_bg);
+    t_row = TERM_TOP_ROW;
     t_col = 0;
     terminal_writestring(PROMPT);
     update_cursor((int)t_col, (int)t_row);
@@ -267,14 +281,14 @@ void terminal_clear(void) {
 
 void terminal_clear_TE(void) {
     cursor_drawn = 0;
-    for (size_t r = 0; r < TERM_ROWS; r++) {
+    for (size_t r = TERM_TOP_ROW; r < TERM_ROWS; r++) {
         for (size_t c = 0; c < TERM_COLS; c++) {
             term_chars[r][c] = ' ';
             term_fgs[r][c]   = t_fg;
         }
     }
-    clear_fb_solid(t_bg);
-    t_row = 0;
+    clear_body_fb_solid(t_bg);
+    t_row = TERM_TOP_ROW;
     t_col = 0;
     update_cursor((int)t_col, (int)t_row);
 }
@@ -282,8 +296,8 @@ void terminal_clear_TE(void) {
 void terminal_set_background(uint8_t bg_color) {
     t_bg = bg_color;
     erase_cursor();
-    clear_fb_solid(t_bg);
-    for (size_t r = 0; r < TERM_ROWS; r++) {
+    clear_body_fb_solid(t_bg);
+    for (size_t r = TERM_TOP_ROW; r < TERM_ROWS; r++) {
         for (size_t c = 0; c < TERM_COLS; c++) {
             if (term_chars[r][c] != ' ') {
                 draw_glyph(c, r, term_chars[r][c], term_fgs[r][c], t_bg);
@@ -295,7 +309,7 @@ void terminal_set_background(uint8_t bg_color) {
 
 void terminal_set_cursor(int x, int y) {
     if (x < 0) x = 0;
-    if (y < 0) y = 0;
+    if (y < (int)TERM_TOP_ROW) y = (int)TERM_TOP_ROW;
     if ((size_t)x >= TERM_COLS) x = TERM_COLS - 1;
     if ((size_t)y >= TERM_ROWS) y = TERM_ROWS - 1;
     t_col = (size_t)x;

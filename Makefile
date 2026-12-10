@@ -16,12 +16,13 @@ LDFLAGS = -T linker.lds -nostdlib -lgcc
 
 C_SRCS   = $(wildcard src/*.c)
 C_OBJS   = $(patsubst src/%.c,build/%.o,$(C_SRCS))
-BOOT_OBJ = build/crt0.o
+ASM_OBJS = build/crt0.o build/trap.o
 
-# Processor SystemVerilog sources from pfinal (read-only)
+# Processor SystemVerilog sources from pfinal demo branch
 CPU_SV = $(shell find $(PFINAL_DIR)/verilog/src -name "*.sv" \
            ! -name "icache_example.sv" \
            ! -path "*/P2_ref/*" \
+           ! -path "*/rasterizer/*" \
            ! -name "div.sv" \
            ! -name "psel_gen.sv" | sort)
 
@@ -30,8 +31,7 @@ SDL_LIBS   := $(shell sdl2-config --libs)
 
 VERILATOR = verilator
 VFLAGS = --cc --exe --build -j 8 \
-         -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-WIDTH -Wno-UNOPTFLAT -Wno-SYMRSVDWORD \
-         -O2 --x-initial unique --x-assign unique \
+         -Wno-fatal -Wno-lint -Wno-style -Wno-TIMESCALEMOD -Wno-WIDTH -Wno-UNOPTFLAT -Wno-SYMRSVDWORD -O1 --output-split 15000 --x-initial unique --x-assign unique \
          -DMEM_SIZE_IN_BYTES=262144 -DCLOCK_PERIOD=1850 \
          -I$(PFINAL_DIR)/verilog/inc \
          --top-module sim_top
@@ -43,14 +43,14 @@ all: os sim
 build:
 	mkdir -p build
 
-$(BOOT_OBJ): boot/crt0.s | build
+build/%.o: boot/%.s | build
 	$(GCC) $(ASFLAGS) -c $< -o $@
 
 build/%.o: src/%.c | build
 	$(GCC) $(CFLAGS) -c $< -o $@
 
-build/os.elf: $(BOOT_OBJ) $(C_OBJS) linker.lds
-	$(GCC) $(CFLAGS) $(BOOT_OBJ) $(C_OBJS) $(LDFLAGS) -o $@
+build/os.elf: $(ASM_OBJS) $(C_OBJS) linker.lds
+	$(GCC) $(CFLAGS) $(ASM_OBJS) $(C_OBJS) $(LDFLAGS) -o $@
 	@echo "Checking for unsupported div/rem instructions..."
 	@if $(OBJDUMP) -d $@ | grep -qE '\s(div|divu|rem|remu)\s'; then \
 		echo "ERROR: div/rem instruction found in $@!"; exit 1; \
@@ -65,7 +65,7 @@ build/os.mem: build/os.elf
 
 os: build/os.bin build/os.mem
 
-sim/os_sim: sim/sim_top.sv sim/psel_gen.sv sim/sim_main.cpp $(CPU_SV)
+sim/os_sim: sim/sim_top.sv sim/psel_gen.sv $(CURDIR)/sim/sim_main.cpp $(CPU_SV)
 	$(VERILATOR) $(VFLAGS) sim/sim_top.sv sim/psel_gen.sv $(CPU_SV) $(CURDIR)/sim/sim_main.cpp \
 		-CFLAGS "$(SDL_CFLAGS) -O1" \
 		-LDFLAGS "$(SDL_LIBS) -Wl,--export-dynamic-symbol=shmget" \
@@ -79,8 +79,8 @@ run: os sim
 verify: os sim
 	./sim/os_sim build/os.bin --headless \
 		--boot-cycles 300000 \
-		--keys "info\necho hello riscv\ntheme blue\nhelp\nshutdown\n" \
-		--max-cycles 5000000 \
+		--keys "ps\nirqtest\ninfo\necho irq works\ntheme blue\nshutdown\n" \
+		--max-cycles 6000000 \
 		--dump build/verify.ppm
 
 clean:

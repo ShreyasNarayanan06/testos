@@ -8,6 +8,11 @@
 
 extern void reboot_cpu(void);
 
+#define KBD_RING_SIZE 256u
+static volatile uint32_t kbd_ring[KBD_RING_SIZE];
+static volatile uint32_t kbd_head = 0;
+static volatile uint32_t kbd_tail = 0;
+
 enum buffer_type curr_buffer = COMMAND_BUFFER;
 int shift_pressed = 0;
 int caps_lock = 0;
@@ -17,6 +22,7 @@ char *buffer = command_buffer;
 size_t *buffer_size = &curr_size;
 
 void reboot(void) {
+    asm volatile("csrci mstatus, 8");
     reboot_cpu();
 }
 
@@ -158,9 +164,21 @@ void process_keyboard_event(uint32_t ev) {
     }
 }
 
-void keyboard_poll(void) {
-    uint32_t ev = mmio_read32(KBD_KEY_EVENT);
-    if (ev & KBD_EV_VALID) {
-        process_keyboard_event(ev);
+void keyboard_enqueue_irq(uint32_t ev) {
+    uint32_t next = (kbd_head + 1u) & (KBD_RING_SIZE - 1u);
+    if (next != kbd_tail) {
+        kbd_ring[kbd_head] = ev;
+        kbd_head = next;
     }
+}
+
+int keyboard_process_pending(void) {
+    int count = 0;
+    while (kbd_tail != kbd_head) {
+        uint32_t ev = kbd_ring[kbd_tail];
+        kbd_tail = (kbd_tail + 1u) & (KBD_RING_SIZE - 1u);
+        process_keyboard_event(ev);
+        count++;
+    }
+    return count;
 }
