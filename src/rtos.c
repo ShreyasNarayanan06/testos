@@ -16,6 +16,7 @@ volatile uint32_t rtos_kbd_irqs   = 0;
 volatile uint32_t rtos_sw_irqs    = 0;
 volatile uint32_t rtos_ecalls     = 0;
 volatile uint32_t rtos_worker_iters = 0;
+volatile uint32_t rtos_last_ipc_x100 = 0;
 
 static void task_exit(void) {
     while (1) {
@@ -201,15 +202,43 @@ static void fmt_u32(char *buf, int *pos, int max_len, uint32_t n) {
     }
 }
 
+uint32_t rtos_udiv32(uint32_t num, uint32_t den) {
+    if (den == 0u) return 0u;
+    uint32_t quot = 0u;
+    uint32_t rem  = 0u;
+    for (int i = 31; i >= 0; i--) {
+        rem = (rem << 1) | ((num >> i) & 1u);
+        if (rem >= den) {
+            rem  -= den;
+            quot |= (1u << i);
+        }
+    }
+    return quot;
+}
+
 void rtos_format_status(char *out, int max_len) {
     int pos = 0;
+    uint32_t ipc = rtos_last_ipc_x100;
+    uint32_t whole = 0u;
+    while (ipc >= 100u) {
+        ipc -= 100u;
+        whole++;
+    }
+    uint32_t tens = 0u;
+    while (ipc >= 10u) {
+        ipc -= 10u;
+        tens++;
+    }
     fmt_str(out, &pos, max_len, "RTOS T:");
     fmt_u32(out, &pos, max_len, rtos_timer_irqs);
     fmt_str(out, &pos, max_len, " K:");
     fmt_u32(out, &pos, max_len, rtos_kbd_irqs);
     fmt_str(out, &pos, max_len, " SW:");
     fmt_u32(out, &pos, max_len, rtos_sw_irqs);
-    fmt_str(out, &pos, max_len, " W:");
-    fmt_u32(out, &pos, max_len, rtos_worker_iters);
+    fmt_str(out, &pos, max_len, " IPC:");
+    fmt_u32(out, &pos, max_len, whole);
+    if (pos < max_len - 1) out[pos++] = '.';
+    if (pos < max_len - 1) out[pos++] = (char)('0' + tens);
+    if (pos < max_len - 1) out[pos++] = (char)('0' + ipc);
     out[pos] = '\0';
 }

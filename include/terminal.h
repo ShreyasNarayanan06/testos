@@ -4,7 +4,8 @@
 
 #define TERM_COLS    40u
 #define TERM_ROWS    30u
-#define TERM_TOP_ROW 1u
+#define TERM_TOP_ROW    1u
+#define TERM_BOTTOM_ROW 27u
 #define VGA_WIDTH    TERM_COLS
 #define VGA_HEIGHT   TERM_ROWS
 

@@ -22,6 +22,7 @@ extern volatile uint32_t rtos_kbd_irqs;
 extern volatile uint32_t rtos_sw_irqs;
 extern volatile uint32_t rtos_ecalls;
 extern volatile uint32_t rtos_worker_iters;
+extern volatile uint32_t rtos_last_ipc_x100;
 
 void rtos_init(void);
 int  rtos_create_task(const char *name, void (*entry)(void));
@@ -31,4 +32,5 @@ void sys_ecall_nop(void);
 void rtos_trigger_sw_irq(void);
 uint32_t read_mcycle(void);
 uint32_t read_minstret(void);
+uint32_t rtos_udiv32(uint32_t num, uint32_t den);
 void rtos_format_status(char *out, int max_len);

@@ -23,7 +23,7 @@ void return_to_terminal(void) {
 }
 
 void close_file(void) {
-    terminal_set_cursor(0, (int)TERM_ROWS - 2);
+    terminal_set_cursor(0, (int)TERM_BOTTOM_ROW - 2);
     terminal_writestring("Enter filename: ");
     curr_buffer = FILENAME_BUFFER;
 }
