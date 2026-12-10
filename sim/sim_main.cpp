@@ -3,6 +3,17 @@
 
 #include <SDL.h>
 #include <algorithm>
+#include <cerrno>
+#include <sys/shm.h>
+
+/* SDL 2.26's X11 software framebuffer calls shmget() + XShmAttach(), which
+ * triggers an unhandled X11 BadRequest (MIT-SHM) over macOS XQuartz SSH
+ * forwarding. Returning -1/ENOSYS here makes SDL2 cleanly fall back to
+ * standard XPutImage without touching MIT-SHM. */
+extern "C" int shmget(key_t, size_t, int) {
+    errno = ENOSYS;
+    return -1;
+}
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>

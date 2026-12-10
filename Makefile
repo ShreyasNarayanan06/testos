@@ -68,7 +68,7 @@ os: build/os.bin build/os.mem
 sim/os_sim: sim/sim_top.sv sim/psel_gen.sv sim/sim_main.cpp $(CPU_SV)
 	$(VERILATOR) $(VFLAGS) sim/sim_top.sv sim/psel_gen.sv $(CPU_SV) $(CURDIR)/sim/sim_main.cpp \
 		-CFLAGS "$(SDL_CFLAGS) -O1" \
-		-LDFLAGS "$(SDL_LIBS)" \
+		-LDFLAGS "$(SDL_LIBS) -Wl,--export-dynamic-symbol=shmget" \
 		-Mdir sim/obj -o $(CURDIR)/sim/os_sim
 
 sim: sim/os_sim
