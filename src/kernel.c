@@ -1,27 +1,16 @@
-//env error counter = 1
-//Need to figure out the whole IDT ptr and PIC thing
+#include "terminal.h"
+#include "keyboard.h"
+#include "heap.h"
+#include "disk.h"
 
-#include "../headers/terminal.h"
-#include "../headers/keyboard.h"
-#include "../headers/pic.h"
-#include "../headers/idt.h"
-#include "../headers/PMM.h"
-#include "../headers/VMM.h"
-#include "../headers/disk.h"
-
-void kernel_main(uint32_t mbptr) {
-    terminal_initialize();
-	init_IDT();
-	pic_init();
-	PMM_init(mbptr);
+void kernel_main(void) {
     heap_init();
-	vmem_init();
-	disk_init();
+    terminal_clear_TE();
+    terminal_writestring("testos-riscv v0.1 (RV32IM)\n");
+    disk_init();
+    terminal_enter();
 
-	asm volatile ("sti");
-
-    while(1) {
-		asm("hlt");
-	}
-	
+    while (1) {
+        keyboard_poll();
+    }
 }
