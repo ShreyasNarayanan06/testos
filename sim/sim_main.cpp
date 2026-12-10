@@ -559,6 +559,19 @@ int main(int argc, char **argv) {
             delete top;
             return 1;
         }
+        const char *drv = SDL_GetCurrentVideoDriver();
+        if (!drv) drv = "unknown";
+        std::printf("SDL2 video driver: %s (software renderer)\n", drv);
+        if (std::strcmp(drv, "offscreen") == 0 && !std::getenv("SDL_VIDEODRIVER")) {
+            std::fprintf(stderr,
+                "Error: No X11 display (DISPLAY=%s); SDL2 fell back to 'offscreen'.\n"
+                "  Reconnect with: ssh -Y nshreyas@caen (from XQuartz) or run inside CAEN VNC,\n"
+                "  or use 'make verify' for headless simulation.\n",
+                std::getenv("DISPLAY") ? std::getenv("DISPLAY") : "(unset)");
+            SDL_Quit();
+            delete top;
+            return 1;
+        }
         SDL_Window *win = SDL_CreateWindow(
             "TestOS RISC-V (pfinal RV32IM)",
             SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
