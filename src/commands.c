@@ -37,9 +37,9 @@ void command_help(void) {
     terminal_enter_no_prompt();
     terminal_writestring("Commands: help clear echo info usr");
     terminal_enter_no_prompt();
-    terminal_writestring("  theme <c> | te | ls | cat <f>");
+    terminal_writestring("  theme <c> | te | ls | cat <f> | ps");
     terminal_enter_no_prompt();
-    terminal_writestring("  ps | irqtest | uptime | shutdown");
+    terminal_writestring("  irqtest | spike | uptime | shutdown");
     terminal_enter();
 }
 
@@ -170,6 +170,82 @@ static void command_irqtest(void) {
     terminal_enter();
 }
 
+static void command_spike(void) {
+    terminal_enter_no_prompt();
+    terminal_writestring("Running high-ILP ALU burst...");
+
+    uint32_t c0 = read_mcycle();
+    uint32_t i0 = read_minstret();
+
+    uint32_t cnt = 30000u;
+    asm volatile(
+        "li t0, 1\n"
+        "li t1, 2\n"
+        "li t2, 3\n"
+        "li t3, 4\n"
+        "li t4, 5\n"
+        "li t5, 6\n"
+        "1:\n"
+        "addi t0, t0, 1\n"
+        "addi t1, t1, 2\n"
+        "addi t2, t2, 3\n"
+        "addi t3, t3, 4\n"
+        "addi t4, t4, 5\n"
+        "addi t5, t5, 6\n"
+        "xor  t0, t0, t1\n"
+        "add  t1, t1, t2\n"
+        "sub  t2, t2, t3\n"
+        "xor  t3, t3, t4\n"
+        "add  t4, t4, t5\n"
+        "sub  t5, t5, t0\n"
+        "addi t0, t0, 7\n"
+        "addi t1, t1, 8\n"
+        "addi t2, t2, 9\n"
+        "addi t3, t3, 10\n"
+        "addi t4, t4, 11\n"
+        "addi t5, t5, 12\n"
+        "add  t0, t0, t3\n"
+        "add  t1, t1, t4\n"
+        "add  t2, t2, t5\n"
+        "xor  t3, t3, t0\n"
+        "xor  t4, t4, t1\n"
+        "xor  t5, t5, t2\n"
+        "addi %0, %0, -1\n"
+        "bnez %0, 1b\n"
+        : "+r"(cnt)
+        :
+        : "t0", "t1", "t2", "t3", "t4", "t5"
+    );
+
+    uint32_t c1 = read_mcycle();
+    uint32_t i1 = read_minstret();
+    uint32_t d_cyc  = c1 - c0;
+    uint32_t d_inst = i1 - i0;
+    uint32_t sc_inst = d_inst;
+    uint32_t sc_cyc  = d_cyc;
+    if (sc_inst > 40000000u) {
+        sc_inst >>= 8;
+        sc_cyc  >>= 8;
+    }
+    uint32_t ipc = rtos_udiv32(sc_inst * 100u, sc_cyc);
+    uint32_t whole = 0u, tens = 0u;
+    while (ipc >= 100u) { ipc -= 100u; whole++; }
+    while (ipc >= 10u)  { ipc -= 10u;  tens++;  }
+
+    terminal_enter_no_prompt();
+    terminal_writestring("spike: IPC=");
+    terminal_writenumber(whole);
+    terminal_putchar('.');
+    terminal_putchar((char)('0' + tens));
+    terminal_putchar((char)('0' + ipc));
+    terminal_enter_no_prompt();
+    terminal_writestring("  cyc=");
+    terminal_writenumber(d_cyc);
+    terminal_writestring(" inst=");
+    terminal_writenumber(d_inst);
+    terminal_enter();
+}
+
 void check_command(void) {
     parse_input();
 
@@ -199,6 +275,8 @@ void check_command(void) {
         command_ps();
     } else if (str_cmp(command, "irqtest")) {
         command_irqtest();
+    } else if (str_cmp(command, "spike")) {
+        command_spike();
     } else if (curr_size == 0) {
         terminal_enter();
     } else {
