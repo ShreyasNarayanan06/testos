@@ -23,15 +23,23 @@ extern "C" int shmget(key_t, size_t, int) {
 #include <string>
 #include <vector>
 
+#ifndef MEM_BLOCK_BYTES
+#define MEM_BLOCK_BYTES 8
+#endif
+
 static constexpr uint32_t RAM_SIZE    = 256u * 1024u;
 static constexpr uint32_t FB_W        = 320u;
 static constexpr uint32_t FB_H        = 240u;
 static constexpr uint32_t FB_WORDS    = (FB_W * FB_H) / 4u;
 static constexpr uint32_t NUM_TAGS    = 15u;
 
+struct MemBlk {
+    uint32_t w[MEM_BLOCK_BYTES / 4]{};
+};
+
 struct MemModel {
     std::vector<uint8_t> ram;
-    uint64_t loaded_data[NUM_TAGS + 1]{};
+    MemBlk   loaded_data[NUM_TAGS + 1]{};
     uint32_t cycles_left[NUM_TAGS + 1]{};
     bool waiting_for_bus[NUM_TAGS + 1]{};
     uint32_t latency = 4;
@@ -50,50 +58,29 @@ struct MemModel {
     }
 
     void on_negedge(Vsim_top *top) {
-        uint8_t  next_tx_tag   = 0;
-        uint64_t next_data     = 0;
-        uint8_t  next_data_tag = 0;
+        uint8_t next_tx_tag   = 0;
+        MemBlk  next_data{};
+        uint8_t next_data_tag = 0;
 
         uint32_t addr = top->proc2mem_addr;
         uint8_t  cmd  = top->proc2mem_command; /* 0=NONE, 1=LOAD, 2=STORE */
-        uint8_t  sz   = top->proc2mem_size;    /* 0=B, 1=H, 2=W, 3=D */
 
         bool valid_addr = (addr < RAM_SIZE);
-        uint64_t load_val = 0;
+        MemBlk load_val{};
 
         if (valid_addr && (cmd == 1 || cmd == 2)) {
-            uint32_t baddr = addr & ~7u;
-            uint32_t boff  = addr & 7u;
+            uint32_t baddr = addr & ~(static_cast<uint32_t>(MEM_BLOCK_BYTES) - 1u);
             if (cmd == 1) {
-                uint64_t blk = 0;
-                std::memcpy(&blk, &ram[baddr], 8);
-                switch (sz) {
-                    case 0: load_val = (blk >> (boff * 8u)) & 0xFFULL; break;
-                    case 1: load_val = (blk >> ((boff & ~1u) * 8u)) & 0xFFFFULL; break;
-                    case 2: load_val = (blk >> ((boff & ~3u) * 8u)) & 0xFFFFFFFFULL; break;
-                    default: load_val = blk; break;
-                }
+                std::memcpy(load_val.w, &ram[baddr], MEM_BLOCK_BYTES);
             } else {
-                switch (sz) {
-                    case 0:
-                        ram[addr] = static_cast<uint8_t>(top->proc2mem_data & 0xFFULL);
-                        break;
-                    case 1: {
-                        uint16_t v = static_cast<uint16_t>(top->proc2mem_data & 0xFFFFULL);
-                        std::memcpy(&ram[addr & ~1u], &v, 2);
-                        break;
-                    }
-                    case 2: {
-                        uint32_t v = static_cast<uint32_t>(top->proc2mem_data & 0xFFFFFFFFULL);
-                        std::memcpy(&ram[addr & ~3u], &v, 4);
-                        break;
-                    }
-                    default: {
-                        uint64_t v = top->proc2mem_data;
-                        std::memcpy(&ram[baddr], &v, 8);
-                        break;
-                    }
-                }
+                MemBlk store_blk{};
+#if MEM_BLOCK_BYTES == 16
+                for (int j = 0; j < 4; j++) store_blk.w[j] = top->proc2mem_data[j];
+#else
+                uint64_t v = top->proc2mem_data;
+                std::memcpy(store_blk.w, &v, 8);
+#endif
+                std::memcpy(&ram[baddr], store_blk.w, MEM_BLOCK_BYTES);
             }
         }
 
@@ -122,7 +109,13 @@ struct MemModel {
         }
 
         top->mem2proc_transaction_tag = next_tx_tag;
-        top->mem2proc_data            = next_data;
+#if MEM_BLOCK_BYTES == 16
+        for (int j = 0; j < 4; j++) top->mem2proc_data[j] = next_data.w[j];
+#else
+        uint64_t dv = 0;
+        std::memcpy(&dv, next_data.w, 8);
+        top->mem2proc_data = dv;
+#endif
         top->mem2proc_data_tag        = next_data_tag;
     }
 };
@@ -475,7 +468,11 @@ int main(int argc, char **argv) {
     top->ps2_data_i               = 1;
     top->rtc_i                    = 0;
     top->mem2proc_transaction_tag = 0;
+#if MEM_BLOCK_BYTES == 16
+    for (int j = 0; j < 4; j++) top->mem2proc_data[j] = 0;
+#else
     top->mem2proc_data            = 0;
+#endif
     top->mem2proc_data_tag        = 0;
     top->dbg_fb_word_addr         = 0;
     top->eval();
