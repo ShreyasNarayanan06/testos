@@ -552,6 +552,8 @@ int main(int argc, char **argv) {
             exit_code = script_keys.empty() ? 0 : 3;
         }
     } else {
+        SDL_SetHint(SDL_HINT_RENDER_DRIVER, "software");
+        SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0");
         if (SDL_Init(SDL_INIT_VIDEO) != 0) {
             std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
             delete top;
@@ -561,18 +563,40 @@ int main(int argc, char **argv) {
             "TestOS RISC-V (pfinal RV32IM)",
             SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
             FB_W * 2, FB_H * 2, SDL_WINDOW_RESIZABLE);
-        SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_ACCELERATED);
-        if (!ren) ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+        if (!win) {
+            std::fprintf(stderr, "SDL_CreateWindow failed: %s\n", SDL_GetError());
+            SDL_Quit();
+            delete top;
+            return 1;
+        }
+        SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+        if (!ren) {
+            std::fprintf(stderr, "SDL_CreateRenderer failed: %s\n", SDL_GetError());
+            SDL_DestroyWindow(win);
+            SDL_Quit();
+            delete top;
+            return 1;
+        }
         SDL_RenderSetLogicalSize(ren, FB_W, FB_H);
         SDL_Texture *tex = SDL_CreateTexture(
             ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, FB_W, FB_H);
+        if (!tex) {
+            std::fprintf(stderr, "SDL_CreateTexture failed: %s\n", SDL_GetError());
+            SDL_DestroyRenderer(ren);
+            SDL_DestroyWindow(win);
+            SDL_Quit();
+            delete top;
+            return 1;
+        }
 
         std::vector<uint8_t>  indices(FB_W * FB_H);
         std::vector<uint32_t> argb(FB_W * FB_H);
 
         bool running = true;
-        uint32_t last_ticks = SDL_GetTicks();
-        uint64_t last_cycle = 0;
+        bool rendered_halted = false;
+        uint32_t last_frame_ticks = SDL_GetTicks();
+        uint32_t last_fps_ticks   = last_frame_ticks;
+        uint64_t last_cycle       = 0;
 
         while (running) {
             SDL_Event ev;
@@ -588,13 +612,15 @@ int main(int argc, char **argv) {
             }
 
             if (!halted_wfi && !halted_illegal) {
-                for (int b = 0; b < 8000; b++) {
+                for (int b = 0; b < 10000; b++) {
                     if (!step_cycle()) break;
                 }
             }
 
             uint32_t now = SDL_GetTicks();
-            if (now - last_ticks >= 33 || halted_wfi || halted_illegal) {
+            bool should_draw = (now - last_frame_ticks >= 50) ||
+                               ((halted_wfi || halted_illegal) && !rendered_halted);
+            if (should_draw) {
                 read_fb_indices(top, indices);
                 for (uint32_t i = 0; i < FB_W * FB_H; i++) {
                     argb[i] = palette_argb[indices[i]];
@@ -603,20 +629,22 @@ int main(int argc, char **argv) {
                 SDL_RenderClear(ren);
                 SDL_RenderCopy(ren, tex, nullptr, nullptr);
                 SDL_RenderPresent(ren);
+                last_frame_ticks = now;
+                if (halted_wfi || halted_illegal) rendered_halted = true;
+            }
 
-                if (now - last_ticks >= 500) {
-                    double dt = (now - last_ticks) / 1000.0;
-                    double khz = ((cycle - last_cycle) / dt) / 1000.0;
-                    char title[128];
-                    std::snprintf(title, sizeof(title),
-                                  "TestOS RISC-V | %.1f kHz | %llu cyc%s",
-                                  khz, (unsigned long long)cycle,
-                                  halted_wfi ? " [HALTED]" :
-                                  halted_illegal ? " [ILLEGAL]" : "");
-                    SDL_SetWindowTitle(win, title);
-                    last_ticks = now;
-                    last_cycle = cycle;
-                }
+            if (now - last_fps_ticks >= 500) {
+                double dt = (now - last_fps_ticks) / 1000.0;
+                double khz = ((cycle - last_cycle) / dt) / 1000.0;
+                char title[128];
+                std::snprintf(title, sizeof(title),
+                              "TestOS RISC-V | %.1f kHz | %llu cyc%s",
+                              khz, (unsigned long long)cycle,
+                              halted_wfi ? " [HALTED]" :
+                              halted_illegal ? " [ILLEGAL]" : "");
+                SDL_SetWindowTitle(win, title);
+                last_fps_ticks = now;
+                last_cycle = cycle;
             }
 
             if (halted_wfi || halted_illegal) {

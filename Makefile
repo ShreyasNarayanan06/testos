@@ -74,7 +74,7 @@ sim/os_sim: sim/sim_top.sv sim/psel_gen.sv sim/sim_main.cpp $(CPU_SV)
 sim: sim/os_sim
 
 run: os sim
-	./sim/os_sim build/os.bin
+	SDL_RENDER_DRIVER=software ./sim/os_sim build/os.bin
 
 verify: os sim
 	./sim/os_sim build/os.bin --headless \
